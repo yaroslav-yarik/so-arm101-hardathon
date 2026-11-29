@@ -1,0 +1,4 @@
+.robot-env/
+.codex-attachments/
+.~lock.*#
+__pycache__/

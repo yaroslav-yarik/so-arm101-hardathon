@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c1119">
+  <title>LeRobot · Панель телеоперации</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="identity">
+        <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>
+        <div><strong>LeRobot</strong><span>SO‑101</span></div>
+      </div>
+      <div id="server-status" class="connection" role="status"><i></i><span>Подключаемся</span></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="page-intro">
+      <div>
+        <h1>Телеоперация</h1>
+        <p>Управление двумя манипуляторами и сравнение их движений.</p>
+      </div>
+      <div class="intro-actions">
+        <button id="present-stop" class="button stop" type="button" hidden><span class="stop-icon" aria-hidden="true"></span><span>Стоп</span></button>
+        <button id="present" class="button secondary" type="button"><span class="fullscreen-icon" aria-hidden="true"></span><span>На весь экран</span></button>
+      </div>
+    </section>
+
+    <div class="dashboard">
+      <section id="monitor" class="card monitor" aria-labelledby="monitor-title">
+        <div class="card-heading">
+          <div>
+            <h2 id="monitor-title">Движение суставов</h2>
+            <p>Относительно позиции на старте</p>
+          </div>
+          <span id="source-badge" class="source-badge">Демо</span>
+        </div>
+
+        <div class="metrics" aria-label="Последние измерения">
+          <div><span class="key cyan"></span><span id="leader-metric-label">Ведущая</span><strong id="leader-value">—</strong></div>
+          <div><span class="key amber"></span><span id="follower-metric-label">Ведомая</span><strong id="follower-value">—</strong></div>
+          <div><span class="key difference"></span><span>Расхождение</span><strong id="difference-value">—</strong></div>
+        </div>
+
+        <div id="chart-area" class="chart-area">
+          <canvas id="chart" role="img" aria-label="График углов ведущей и ведомой рук за последние 12 секунд"></canvas>
+          <div id="chart-empty" class="chart-empty" hidden>Запусти сеанс, чтобы увидеть движение</div>
+        </div>
+
+        <div class="chart-footer">
+          <span id="selected-joint">Локоть</span>
+          <span>Последние 12 с</span>
+        </div>
+      </section>
+
+      <section class="card control" aria-labelledby="control-title">
+        <div class="card-heading">
+          <div><h2 id="control-title">Управление</h2><p>Выбери источник и направление</p></div>
+        </div>
+
+        <fieldset>
+          <legend>Источник</legend>
+          <div class="segmented">
+            <label><input type="radio" name="mode" value="demo" checked><span>Демо</span></label>
+            <label><input type="radio" name="mode" value="hardware"><span>Манипуляторы</span></label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Направление</legend>
+          <div class="direction-options">
+            <label class="direction-option">
+              <input type="radio" name="direction" value="black-white" checked>
+              <span class="direction-row"><span class="radio-dot" aria-hidden="true"></span><span class="arm-token black" aria-hidden="true"></span><span class="arm-name">Чёрная</span><span class="direction-arrow" aria-hidden="true">→</span><span class="arm-token white" aria-hidden="true"></span><span class="arm-name">Белая</span></span>
+              <span class="direction-detail">Ведёт чёрная рука</span>
+            </label>
+            <label class="direction-option">
+              <input type="radio" name="direction" value="white-black">
+              <span class="direction-row"><span class="radio-dot" aria-hidden="true"></span><span class="arm-token white" aria-hidden="true"></span><span class="arm-name">Белая</span><span class="direction-arrow" aria-hidden="true">→</span><span class="arm-token black" aria-hidden="true"></span><span class="arm-name">Чёрная</span></span>
+              <span class="direction-detail">Ведёт белая рука</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <p class="profile" id="profile">Симуляция пяти осей без включения моторов.</p>
+        <div class="actions">
+          <button id="start" class="button primary" type="button"><span class="play-icon" aria-hidden="true"></span><span>Запустить</span></button>
+          <button id="stop" class="button stop" type="button" disabled><span class="stop-icon" aria-hidden="true"></span><span>Стоп</span></button>
+        </div>
+        <p id="feedback" role="status" class="feedback" hidden></p>
+      </section>
+
+      <section class="card joints" aria-labelledby="joints-title">
+        <div class="card-heading">
+          <div><h2 id="joints-title">Оси</h2><p>Выбери сустав для графика</p></div>
+        </div>
+        <div id="joints" class="joint-grid" aria-label="Сустав на графике"></div>
+      </section>
+
+      <section class="ports" aria-label="Доступ к манипуляторам">
+        <span><i id="port-black" class="port-dot"></i>Чёрная <strong id="port-black-status">Проверка</strong></span>
+        <span><i id="port-white" class="port-dot"></i>Белая <strong id="port-white-status">Проверка</strong></span>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
