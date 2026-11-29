@@ -1,0 +1,53 @@
+"""Import the stand's profiles into an installed LeLab."""
+
+import json
+import shutil
+from pathlib import Path
+
+from lelab.utils.config import (
+    FOLLOWER_CONFIG_PATH,
+    LEADER_CONFIG_PATH,
+    get_robot_record,
+    is_robot_record_clean,
+    save_robot_record,
+)
+
+ROOT = Path(__file__).resolve().parent
+USB = "/dev/serial/by-id/usb-1a86_USB_Single_Serial_{}-if00"
+ARMS = {
+    "black": ("5B41532578", "black_leader.json"),
+    "white": ("5B79081423", "white_follower.json"),
+}
+
+
+def main():
+    for color, (serial, filename) in ARMS.items():
+        origin = ROOT / "calibration" / filename
+        for folder in (LEADER_CONFIG_PATH, FOLLOWER_CONFIG_PATH):
+            destination = Path(folder) / f"mephi-{color}-{serial}.json"
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                with origin.open("rb") as source, destination.open("xb") as target:
+                    shutil.copyfileobj(source, target)
+            except FileExistsError:
+                # The user may have calibrated the robot again on this laptop.
+                json.loads(destination.read_text())
+
+    for name, leader, follower in (("Белая → чёрная", "white", "black"), ("Чёрная → белая", "black", "white")):
+        if get_robot_record(name) is None:
+            leader_serial = ARMS[leader][0]
+            follower_serial = ARMS[follower][0]
+            if not save_robot_record(name, {
+                "leader_port": USB.format(leader_serial),
+                "follower_port": USB.format(follower_serial),
+                "leader_config": f"mephi-{leader}-{leader_serial}.json",
+                "follower_config": f"mephi-{follower}-{follower_serial}.json",
+            }):
+                raise RuntimeError(f"Не удалось создать профиль «{name}».")
+        if not is_robot_record_clean(get_robot_record(name)):
+            raise RuntimeError(f"Профиль «{name}» существует, но LeLab не находит его калибровку.")
+        print(f"Профиль готов: {name}")
+
+
+if __name__ == "__main__":
+    main()

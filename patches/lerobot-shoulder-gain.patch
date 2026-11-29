@@ -1,0 +1,18 @@
+--- a/lerobot/robots/so_follower/so_follower.py
++++ b/lerobot/robots/so_follower/so_follower.py
+@@ -142,11 +142,13 @@
+         self._save_calibration()
+         print("Calibration saved to", self.calibration_fpath)
+
+-    def configure(self) -> None:
++    def configure(self, position_p_overrides: dict[str, int] | None = None) -> None:
++        p_overrides = position_p_overrides or {}
+         with self.bus.torque_disabled():
+             self.bus.configure_motors()
+             for motor in self.bus.motors:
+                 self.bus.set_operating_mode("position", motor)
+-                self.bus.write("P_Coefficient", motor, self.config.position_p_coefficient)
++                p_gain = p_overrides.get(motor, self.config.position_p_coefficient)
++                self.bus.write("P_Coefficient", motor, p_gain)
+                 self.bus.write("I_Coefficient", motor, self.config.position_i_coefficient)
+                 self.bus.write("D_Coefficient", motor, self.config.position_d_coefficient)

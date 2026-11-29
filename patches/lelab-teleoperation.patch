@@ -1,0 +1,153 @@
+diff --git a/lelab/teleoperate.py b/lelab/teleoperate.py
+index 581a3ab..1e1ab20 100644
+--- a/lelab/teleoperate.py
++++ b/lelab/teleoperate.py
+@@ -42,7 +42,54 @@ class TeleoperateRequest(BaseModel):
+     follower_config: str
+
+
+-def get_joint_positions_from_robot(robot) -> dict[str, float]:
++CONTROL_PERIOD = 0.025
++JOINT_STEP = 115.0 * CONTROL_PERIOD
++GRIPPER_STEP = 62.5 * CONTROL_PERIOD
++
++
++class BoundedTeleop:
++    """Follow changes from the two starting poses with a bounded target slew."""
++
++    def __init__(self, leader, follower, limits, lift_gap=8.0):
++        self.leader_origin = leader
++        self.follower_origin = follower
++        self.limits = limits
++        self.lift_gap = lift_gap
++        self.command = follower.copy()
++        self.previous_roll = leader["wrist_roll.pos"]
++        self.roll_delta = 0.0
++
++    def action(self, leader, measured):
++        roll = leader["wrist_roll.pos"]
++        self.roll_delta += (roll - self.previous_roll + 180.0) % 360.0 - 180.0
++        self.previous_roll = roll
++        errors = {}
++        for joint, origin in self.follower_origin.items():
++            key = f"{joint}.pos"
++            if joint == "gripper":
++                target = leader[key]
++            else:
++                change = self.roll_delta if joint == "wrist_roll" else leader[key] - self.leader_origin[key]
++                target = origin + change
++            low, high = self.limits[joint]
++            error = max(low, min(high, target)) - self.command[joint]
++            errors[joint] = error if abs(error) >= 0.3 else 0.0
++
++        # Interpolate the body together. The gripper travels in percentages and
++        # must not change the interpolation rate of the angular joints.
++        max_error = max((abs(value) for joint, value in errors.items() if joint != "gripper"), default=0.0)
++        joint_scale = JOINT_STEP / max(JOINT_STEP, max_error)
++        for joint, error in errors.items():
++            step = max(-GRIPPER_STEP, min(GRIPPER_STEP, error)) if joint == "gripper" else error * joint_scale
++            sensed = measured[joint]
++            upward_gap = self.lift_gap if joint == "shoulder_lift" else 8.0
++            limited = max(sensed - 8.0, min(sensed + upward_gap, self.command[joint] + step))
++            low, high = self.limits[joint]
++            self.command[joint] = max(low, min(high, limited))
++        return {f"{joint}.pos": value for joint, value in self.command.items()}
++
++
++def get_joint_positions_from_robot(robot, observation=None) -> dict[str, float]:
+     """
+     Extract current joint positions from the robot and convert to URDF joint format.
+
+@@ -55,6 +102,7 @@ def get_joint_positions_from_robot(robot) -> dict[str, float]:
+
+     Args:
+         robot: The robot instance (SO101Follower)
++        observation: Previously read joint positions, when available.
+
+     Returns:
+         Dictionary mapping URDF joint names to radian values
+@@ -69,7 +117,8 @@ def get_joint_positions_from_robot(robot) -> dict[str, float]:
+     }
+
+     try:
+-        observation = robot.get_observation()
++        if observation is None:
++            observation = robot.get_observation()
+
+         joint_positions: dict[str, float] = {}
+         debug_rows = []
+@@ -191,8 +240,29 @@ def handle_start_teleoperation(request: TeleoperateRequest, websocket_manager=No
+         logger.info("Connecting cameras and configuring motors...")
+         for cam in robot.cameras.values():
+             cam.connect()
+-        robot.configure()
+         teleop_device.configure()
++        leader_origin = teleop_device.get_action()
++        follower_origin = robot.bus.sync_read("Present_Position", num_retry=2)
++        raw_position = robot.bus.sync_read("Present_Position", normalize=False, num_retry=2)
++        robot.bus.sync_write("Goal_Position", raw_position, normalize=False, num_retry=2)
++        if robot.bus.sync_read("Goal_Position", normalize=False, num_retry=2) != raw_position:
++            raise RuntimeError("Follower did not acknowledge the starting pose.")
++        limits = {}
++        for joint, calibration in robot.calibration.items():
++            resolution = robot.bus.resolution(robot.bus.motors[joint].model) - 1
++            half_span = (calibration.range_max - calibration.range_min) * 180 / resolution
++            if joint == "wrist_roll":
++                half_span -= 2.0  # Avoid commanding across the encoder discontinuity.
++            limits[joint] = (0.0, 100.0) if joint == "gripper" else (-half_span, half_span)
++        # The black shoulder needs more position error to lift against gravity.
++        black_follower = request.follower_port.endswith("5B41532578-if00")
++        lift_gap = 12.0 if black_follower else 8.0
++        motion = BoundedTeleop(leader_origin, follower_origin, limits, lift_gap=lift_gap)
++        # configure() enables torque, so replace any retained goals first.
++        if black_follower:
++            robot.configure(position_p_overrides={"shoulder_lift": 19})
++        else:
++            robot.configure()
+         logger.info("Successfully connected to both devices")
+
+         current_robot = robot
+@@ -205,29 +275,34 @@ def handle_start_teleoperation(request: TeleoperateRequest, websocket_manager=No
+
+             logger.info("Starting teleoperation loop...")
+             try:
+-                last_broadcast_time = 0
+-                broadcast_interval = 1 / 30  # 30 FPS
++                broadcast_interval = 1 / 30
++                next_broadcast = time.monotonic()
+
+                 while teleoperation_active:
+-                    action = teleop_device.get_action()
++                    tick = time.monotonic()
++                    leader_action = teleop_device.get_action()
++                    measured = robot.bus.sync_read("Present_Position", num_retry=2)
++                    action = motion.action(leader_action, measured)
++                    if not teleoperation_active:
++                        break
+                     robot.send_action(action)
+
+-                    current_time = time.time()
+-                    if current_time - last_broadcast_time >= broadcast_interval:
++                    if tick >= next_broadcast:
++                        next_broadcast += (math.floor((tick - next_broadcast) / broadcast_interval) + 1) * broadcast_interval
+                         try:
+-                            joint_positions = get_joint_positions_from_robot(robot)
++                            observation = {f"{joint}.pos": value for joint, value in measured.items()}
++                            joint_positions = get_joint_positions_from_robot(robot, observation)
+                             joint_data = {
+                                 "type": "joint_update",
+                                 "joints": joint_positions,
+-                                "timestamp": current_time,
++                                "timestamp": time.time(),
+                             }
+                             if websocket_manager and websocket_manager.active_connections:
+                                 websocket_manager.broadcast_joint_data_sync(joint_data)
+-                            last_broadcast_time = current_time
+                         except Exception as e:
+                             logger.error(f"Error broadcasting joint data: {e}")
+
+-                    time.sleep(0.001)
++                    time.sleep(max(0.0, CONTROL_PERIOD - (time.monotonic() - tick)))
+             except Exception as e:
+                 logger.error(f"Error during teleoperation loop: {e}")
+             finally:
