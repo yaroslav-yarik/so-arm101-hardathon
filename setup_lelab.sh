@@ -4,7 +4,7 @@ set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 runtime="$root/.robot-env"
 venv="$runtime/portable-lelab"
-commit=1894ab5ba1a73f8ecea4400426c272739494d104
+lelab_commit=1894ab5ba1a73f8ecea4400426c272739494d104
 
 if command -v uv >/dev/null; then
     uv_bin="$(command -v uv)"
@@ -20,7 +20,7 @@ work="$(mktemp -d "$runtime/lelab-build.XXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
 
 git init -q "$work/lelab"
-git -C "$work/lelab" fetch --quiet --depth 1 https://github.com/huggingface/leLab.git "$commit"
+git -C "$work/lelab" fetch --quiet --depth 1 https://github.com/huggingface/leLab.git "$lelab_commit"
 git -C "$work/lelab" -c advice.detachedHead=false checkout --quiet --detach FETCH_HEAD
 git -C "$work/lelab" apply "$root/patches/lelab-teleoperation.patch"
 
@@ -42,9 +42,11 @@ if git -C "$work/sdk" apply --check "$sdk_patch" 2>/dev/null; then
     git -C "$work/sdk" apply "$sdk_patch"
     # Replace the file rather than editing in place: uv can hardlink the SDK to its cache.
     mv -- "$work/sdk/$sdk_relative" "$sdk_path"
-else
-    git -C "$work/sdk" apply --reverse --check "$sdk_patch"
+elif ! git -C "$work/sdk" apply --reverse --check "$sdk_patch" 2>/dev/null; then
+    printf '%s\n' 'Патч плеча несовместим с установленной версией LeRobot.' >&2
+    exit 1
 fi
 
+"$uv_bin" pip check --python "$venv/bin/python"
 "$venv/bin/python" "$root/setup_lelab_profiles.py"
 printf '\n%s\n' "Запуск LeLab: $venv/bin/lelab"
